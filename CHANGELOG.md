@@ -17,6 +17,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-12-15
+
+- ([#88]): Update dependencies and fix security vulnerabilities.
+
+[#88]: https://github.com/gungraun/setup-gungraun/pull/88
+
 ## [1.1.3] - 2026-08-01
 
 ### Fixed
