@@ -38,10 +38,21 @@ system)
     fi
     ;;
 builder)
+    builder_target=""
+    if [ "$(uname -s)" = "Darwin" ]; then
+        arch="$(uname -m)"
+        if [ "$arch" = "arm64" ]; then arch="aarch64"; fi
+        builder_target="${arch}-macos-$(sw_vers -productVersion | cut -d. -f1)"
+    fi
+
     if [ "$valgrind_version" = "latest" ] || [ "$valgrind_version" = "auto" ]; then
-        latest_builder_version="$("${scripts_dir}/builder-valgrind-versions.sh" | tail -1)"
-        echo "${latest_builder_version}"
-    elif "${scripts_dir}/builder-valgrind-versions.sh" | grep -q "$valgrind_version"; then
+        latest_builder_version="$("${scripts_dir}/builder-valgrind-versions.sh" "$builder_target" | tail -1)"
+        if [ -z "$latest_builder_version" ]; then
+            echo "none"
+        else
+            echo "${latest_builder_version}"
+        fi
+    elif "${scripts_dir}/builder-valgrind-versions.sh" "$builder_target" | grep -qx "$valgrind_version"; then
         echo "${valgrind_version}"
     else
         echo "none"
