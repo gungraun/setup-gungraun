@@ -97,9 +97,16 @@ const {
     installValgrindFromSource
 } = await import('../src/install.js');
 
+const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!;
+
+function setPlatform(platform: NodeJS.Platform) {
+    Object.defineProperty(process, 'platform', { ...platformDescriptor, value: platform });
+}
+
 afterEach(() => {
     jestRuntime.clearAllMocks();
     jestRuntime.restoreAllMocks();
+    Object.defineProperty(process, 'platform', platformDescriptor);
 });
 
 beforeEach(() => {
@@ -691,6 +698,23 @@ describe('installValgrind', () => {
 
         expect(logInstalledVersion).toHaveBeenCalledWith('valgrind', 'valgrind');
     });
+
+    it('when on macOS then skips system and source', async () => {
+        setPlatform('darwin');
+
+        await expect(
+            installValgrind(new Version(3, 20, 0), ['system', 'source'], false, 'token')
+        ).rejects.toThrow('All valgrind installation strategies failed');
+
+        expect(printInfo).toHaveBeenCalledWith(
+            "Valgrind strategy 'system' is not supported on macOS"
+        );
+        expect(printInfo).toHaveBeenCalledWith(
+            "Valgrind strategy 'source' is not supported on macOS"
+        );
+        expect(detectPlatform).not.toHaveBeenCalled();
+        expect(exec.exec).not.toHaveBeenCalled();
+    });
 });
 
 describe('installValgrindFromBuilder', () => {
@@ -736,8 +760,11 @@ describe('installValgrindFromBuilder', () => {
         (detectTarget as jest.Mock).mockResolvedValue('x86_64-unknown-linux-gnu');
         (detectArch as jest.Mock).mockReturnValue('x86_64');
         (resolveValgrindBuilderAssetName as jest.Mock).mockResolvedValue({
-            version: resolvedVersion,
-            name: 'valgrind-3.20.0-x86_64-ubuntu-22.04.tar.gz'
+            asset: {
+                version: resolvedVersion,
+                name: 'valgrind-3.20.0-x86_64-ubuntu-22.04.tar.gz'
+            },
+            available: [resolvedVersion]
         });
         (downloadAndExtractValgrind as jest.Mock).mockResolvedValue('/tmp/extract');
         (fs.promises.readdir as jest.Mock).mockResolvedValue(['bin', 'lib']);
@@ -768,15 +795,91 @@ describe('installValgrindFromBuilder', () => {
         });
         (detectTarget as jest.Mock).mockResolvedValue('x86_64-unknown-linux-gnu');
         (detectArch as jest.Mock).mockReturnValue('x86_64');
-        (resolveValgrindBuilderAssetName as jest.Mock).mockResolvedValue(null);
+        (resolveValgrindBuilderAssetName as jest.Mock).mockResolvedValue({
+            asset: null,
+            available: []
+        });
 
         const result = await installValgrindFromBuilder(new Version(3, 20, 0), 'token');
 
         expect(result).toBe(false);
         expect(printInfo).toHaveBeenCalledWith(
-            expect.stringContaining('No Valgrind builder release found')
+            'No Valgrind builder release found for Valgrind version 3.20.0 (x86_64-ubuntu-22.04). \
+Available for x86_64-ubuntu-22.04: none'
         );
         expect(printError).not.toHaveBeenCalled();
+    });
+
+    it('when no builder release found but other versions exist then lists them', async () => {
+        (detectPlatform as jest.Mock).mockResolvedValue({
+            id: 'macos',
+            versionId: '26',
+            platform: 'macos-26',
+            packageManager: null
+        });
+        (detectTarget as jest.Mock).mockResolvedValue('aarch64-apple-darwin');
+        (detectArch as jest.Mock).mockReturnValue('aarch64');
+        (resolveValgrindBuilderAssetName as jest.Mock).mockResolvedValue({
+            asset: null,
+            available: [new ResolvedVersion(3, 27, 0), new ResolvedVersion(3, 28, 1)]
+        });
+
+        const result = await installValgrindFromBuilder(new Version(3, 20, 0), 'token');
+
+        expect(result).toBe(false);
+        expect(printInfo).toHaveBeenCalledWith(
+            'No Valgrind builder release found for Valgrind version 3.20.0 (aarch64-macos-26). \
+Available for aarch64-macos-26: 3.27.0, 3.28.1'
+        );
+    });
+
+    it('when asset has a fork commit then logs it', async () => {
+        setPlatform('darwin');
+        (detectPlatform as jest.Mock).mockResolvedValue({
+            id: 'macos',
+            versionId: '26',
+            platform: 'macos-26',
+            packageManager: null
+        });
+        (detectTarget as jest.Mock).mockResolvedValue('aarch64-apple-darwin');
+        (detectArch as jest.Mock).mockReturnValue('aarch64');
+        (resolveValgrindBuilderAssetName as jest.Mock).mockResolvedValue({
+            asset: {
+                version: new ResolvedVersion(3, 28, 1),
+                name: 'valgrind-3.28.1_3d5d572e-aarch64-macos-26.tar.gz',
+                sha: '3d5d572e'
+            },
+            available: [new ResolvedVersion(3, 28, 1)]
+        });
+        (downloadAndExtractValgrind as jest.Mock).mockResolvedValue('/tmp/extract');
+        (exec.exec as jest.Mock).mockResolvedValue(0);
+
+        const result = await installValgrindFromBuilder(Version.latest(), 'token');
+
+        expect(result).toBe(true);
+        expect(printInfo).toHaveBeenCalledWith(
+            "Downloading Valgrind builder archive 'valgrind-3.28.1_3d5d572e-aarch64-macos-26.tar.gz' \
+(Valgrind 3.28.1, fork commit 3d5d572e)"
+        );
+    });
+
+    it('when on macOS then skips debug symbols', async () => {
+        setPlatform('darwin');
+        (downloadAndExtractValgrindUrl as jest.Mock).mockResolvedValue({
+            extractDir: '/tmp/extract',
+            name: 'valgrind.tar.gz'
+        });
+        (exec.exec as jest.Mock).mockResolvedValue(0);
+
+        const result = await installValgrindFromBuilder(
+            Version.latest(),
+            'token',
+            new URL('https://example.com/vg.tar.gz')
+        );
+
+        expect(result).toBe(true);
+        expect(detectPlatform).not.toHaveBeenCalled();
+        expect(printWarning).not.toHaveBeenCalled();
     });
 
     it('when exception thrown then returns false', async () => {
@@ -820,6 +923,32 @@ describe('installValgrindFromBuilder', () => {
         expect(exec.exec).toHaveBeenCalledWith(
             'sudo',
             ['cp', '-a', '/tmp/extract/bin', '/tmp/extract/lib', '/'],
+            { silent: true }
+        );
+    });
+
+    it('when successful on macOS then copies usr/local into /usr/local', async () => {
+        setPlatform('darwin');
+        (downloadAndExtractValgrindUrl as jest.Mock).mockResolvedValue({
+            extractDir: '/tmp/extract',
+            name: 'valgrind.tar.gz'
+        });
+        (exec.exec as jest.Mock).mockResolvedValue(0);
+
+        await installValgrindFromBuilder(
+            Version.latest(),
+            'token',
+            new URL('https://just.to.take/the/url/branch.tar.gz')
+        );
+
+        expect(fs.promises.readdir).not.toHaveBeenCalled();
+        expect(exec.exec).toHaveBeenNthCalledWith(1, 'sudo', ['mkdir', '-p', '/usr/local'], {
+            silent: true
+        });
+        expect(exec.exec).toHaveBeenNthCalledWith(
+            2,
+            'sudo',
+            ['cp', '-a', '/tmp/extract/usr/local/.', '/usr/local'],
             { silent: true }
         );
     });

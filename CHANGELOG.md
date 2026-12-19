@@ -17,6 +17,14 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Support macOS runners (`macos-26`, `macos-26-intel`) with the `builder`
+  Valgrind strategy. On macOS, `valgrind-version` selects the
+  `gungraun/valgrind-builder` asset by its label.
+- If no builder asset matches, the error lists the Valgrind versions available
+  for the arch and platform.
+
 ## [1.1.4] - 2026-12-15
 
 - ([#88]): Update dependencies and fix security vulnerabilities.

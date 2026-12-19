@@ -36,6 +36,14 @@ describe('detectArch', () => {
         expect(detectArch('x86_64-unknown-linux-gnu')).toBe('x86_64');
     });
 
+    it('when aarch64 apple darwin target then returns aarch64', () => {
+        expect(detectArch('aarch64-apple-darwin')).toBe('aarch64');
+    });
+
+    it('when x86_64 apple darwin target then returns x86_64', () => {
+        expect(detectArch('x86_64-apple-darwin')).toBe('x86_64');
+    });
+
     it('when empty string then returns empty string', () => {
         expect(detectArch('')).toBe('');
     });
@@ -239,6 +247,70 @@ describe('detectPlatform', () => {
         const result = await detectPlatform();
 
         expect(result.relatedIds).toEqual(['arch', 'linux']);
+    });
+
+    describe('when on macOS', () => {
+        const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!;
+
+        beforeEach(() => {
+            Object.defineProperty(process, 'platform', { ...platformDescriptor, value: 'darwin' });
+        });
+
+        afterEach(() => {
+            Object.defineProperty(process, 'platform', platformDescriptor);
+        });
+
+        it('when sw_vers reports major.minor then detects platform from major', async () => {
+            (exec.getExecOutput as jest.Mock).mockResolvedValue({ stdout: '26.1\n' });
+            const existsSpy = jestRuntime.spyOn(fs, 'existsSync');
+            existsSpy.mockClear();
+
+            const result = await detectPlatform();
+
+            expect(exec.getExecOutput).toHaveBeenCalledWith('sw_vers', ['-productVersion'], {
+                silent: true
+            });
+            expect(existsSpy).not.toHaveBeenCalled();
+            expect(result).toEqual({
+                id: 'macos',
+                relatedIds: [],
+                versionId: '26',
+                platform: 'macos-26',
+                packageManager: null
+            });
+        });
+
+        it('when sw_vers reports major.minor.patch then detects platform from major', async () => {
+            (exec.getExecOutput as jest.Mock).mockResolvedValue({ stdout: '15.7.3' });
+
+            const result = await detectPlatform();
+
+            expect(result.platform).toBe('macos-15');
+        });
+
+        it('when sw_vers reports only major then detects platform', async () => {
+            (exec.getExecOutput as jest.Mock).mockResolvedValue({ stdout: '26' });
+
+            const result = await detectPlatform();
+
+            expect(result.platform).toBe('macos-26');
+        });
+
+        it('when sw_vers output is unexpected then throws', async () => {
+            (exec.getExecOutput as jest.Mock).mockResolvedValue({ stdout: 'garbage' });
+
+            await expect(detectPlatform()).rejects.toThrow(
+                "Cannot detect platform: unexpected macOS version 'garbage'"
+            );
+        });
+
+        it('when sw_vers output is empty then throws', async () => {
+            (exec.getExecOutput as jest.Mock).mockResolvedValue({ stdout: '' });
+
+            await expect(detectPlatform()).rejects.toThrow(
+                "Cannot detect platform: unexpected macOS version ''"
+            );
+        });
     });
 });
 

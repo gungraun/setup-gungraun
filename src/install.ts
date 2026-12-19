@@ -268,6 +268,10 @@ export async function installValgrind(
                 break;
             }
             case 'system': {
+                if (process.platform === 'darwin') {
+                    printInfo(`Valgrind strategy '${strategy}' is not supported on macOS`);
+                    break;
+                }
                 const result = await installValgrindWithPackageManager(version);
                 if (result) {
                     await logInstalledVersion('valgrind', 'valgrind');
@@ -276,6 +280,10 @@ export async function installValgrind(
                 break;
             }
             case 'source': {
+                if (process.platform === 'darwin') {
+                    printInfo(`Valgrind strategy '${strategy}' is not supported on macOS`);
+                    break;
+                }
                 const result = await installValgrindFromSource(
                     version.isAuto() ? Version.latest() : version,
                     installBuildDeps,
@@ -331,42 +339,57 @@ export async function installValgrindFromBuilder(
                 const target = await detectTarget();
                 const arch = detectArch(target);
 
-                const result = await resolveValgrindBuilderAssetName(
+                const { asset, available } = await resolveValgrindBuilderAssetName(
                     version,
                     arch,
                     platform,
                     githubToken
                 );
-                if (!result) {
+                if (!asset) {
+                    const versions = available.length > 0 ? available.join(', ') : 'none';
                     printInfo(
                         `No Valgrind builder release found for Valgrind version ${version} \
-(${arch}-${platform})`
+(${arch}-${platform}). Available for ${arch}-${platform}: ${versions}`
                     );
                     return false;
                 }
 
-                const { name } = result;
+                const { name } = asset;
+                const sha = asset.sha ? `, fork commit ${asset.sha}` : '';
 
-                printInfo(`Downloading Valgrind builder archive '${name}'`);
+                printInfo(
+                    `Downloading Valgrind builder archive '${name}' (Valgrind ${asset.version}${sha})`
+                );
                 // This is not the valgrind version. We always use the latest version of the builder
                 // release and extract the archive attached to the latest release with the given
                 // `name`.
                 extractDir = await downloadAndExtractValgrind(Version.latest(), name, githubToken);
             }
 
-            const entries = await fs.promises.readdir(extractDir);
-            await execPrivileged('cp', [
-                '-a',
-                ...entries.map((e) => path.join(extractDir, e)),
-                '/'
-            ]);
+            if (process.platform === 'darwin') {
+                await execPrivileged('mkdir', ['-p', '/usr/local']);
+                await execPrivileged('cp', [
+                    '-a',
+                    path.join(extractDir, 'usr', 'local') + '/.',
+                    '/usr/local'
+                ]);
+            } else {
+                const entries = await fs.promises.readdir(extractDir);
+                await execPrivileged('cp', [
+                    '-a',
+                    ...entries.map((e) => path.join(extractDir, e)),
+                    '/'
+                ]);
+            }
         } catch (error) {
             printInfo(`Failed to install Valgrind from release: ${(error as Error).message}`);
 
             return false;
         }
 
-        await installDebugSymbols();
+        if (process.platform !== 'darwin') {
+            await installDebugSymbols();
+        }
         return true;
     });
 }

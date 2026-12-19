@@ -36837,6 +36837,9 @@ function detectShaVariant(hash) {
 }
 /** Detects the platform, version, and package manager from /etc/os-release. */
 async function detectPlatform() {
+    if (process.platform === 'darwin') {
+        return detectMacosPlatform();
+    }
     if (!__WEBPACK_EXTERNAL_MODULE_fs_existsSync__('/etc/os-release')) {
         throw new Error('Cannot detect platform: /etc/os-release not found');
     }
@@ -36854,6 +36857,23 @@ async function detectPlatform() {
     const packageManager = resolvePackageManager(id, idLike);
     const platform = versionId ? `${id}-${versionId}` : `${id}-unknown`;
     return { id, relatedIds, versionId, platform, packageManager };
+}
+async function detectMacosPlatform() {
+    const { stdout } = await getExecOutput('sw_vers', ['-productVersion'], {
+        silent: !utils_isDebug()
+    });
+    const match = stdout.trim().match(/^(\d+)(?:\.\d+)*$/);
+    if (!match) {
+        throw new Error(`Cannot detect platform: unexpected macOS version '${stdout.trim()}'`);
+    }
+    const versionId = match[1];
+    return {
+        id: 'macos',
+        relatedIds: [],
+        versionId,
+        platform: `macos-${versionId}`,
+        packageManager: null
+    };
 }
 /** Detects the gungraun-runner version from the project's cargo metadata or pkgid. */
 async function detectProjectVersion() {
@@ -42929,38 +42949,25 @@ async function resolveValgrindBuilderAssetName(version, arch, platform, githubTo
     // This is not the version of valgrind but the version of valgrind-builder and we always want
     // the assets from the latest valgrind-builder release.
     const release = await fetchReleaseAssetData(VALGRIND_BUILDER_REPO, Version.latest(), githubToken);
-    // Example: valgrind-3.19.0-x86_64-ubuntu-22.04.tar.gz
-    if (version.isAutoOrLatest()) {
-        const pattern = new RegExp(String.raw `^valgrind-(\d+)\.(\d+)\.(\d+)-${RegExp.escape(arch)}-${RegExp.escape(platform)}\.tar\.gz$`);
-        const sorted = release.assets
-            .map((a) => a.name.match(pattern))
-            .filter((match) => match != null)
-            .map((m) => {
-            const resolvedVersion = new ResolvedVersion(Number(m[1]), Number(m[2]), Number(m[3]));
-            const name = m[0];
-            return {
-                version: resolvedVersion,
-                name
-            };
-        })
-            .sort((a, b) => {
-            return a.version.compare(b.version);
-        });
-        return sorted[sorted.length - 1] ?? null;
-    }
-    else {
-        const expected = `valgrind-${version}-${arch}-${platform}.tar.gz`;
-        const match = release.assets.find((a) => a.name === expected);
-        if (!match) {
-            return null;
-        }
-        else {
-            return {
-                version: ResolvedVersion.fromVersion(version),
-                name: match.name
-            };
-        }
-    }
+    // Examples: valgrind-3.19.0-x86_64-ubuntu-22.04.tar.gz,
+    // valgrind-3.28.1_3d5d572e-aarch64-macos-26.tar.gz
+    const pattern = new RegExp(String.raw `^valgrind-(\d+)\.(\d+)\.(\d+)(?:_([0-9a-f]{8}))?-${RegExp.escape(arch)}-${RegExp.escape(platform)}\.tar\.gz$`);
+    const sorted = release.assets
+        .map((a) => a.name.match(pattern))
+        .filter((match) => match != null)
+        .map((m) => ({
+        version: new ResolvedVersion(Number(m[1]), Number(m[2]), Number(m[3])),
+        name: m[0],
+        sha: m[4]
+    }))
+        .sort((a, b) => a.version.compare(b.version) || a.name.localeCompare(b.name));
+    const available = sorted
+        .map((a) => a.version)
+        .filter((v, i, all) => i === 0 || !v.equals(all[i - 1]));
+    const candidates = version.isAutoOrLatest()
+        ? sorted
+        : sorted.filter((a) => version.equals(a.version));
+    return { asset: candidates[candidates.length - 1] ?? null, available };
 }
 /** Resolves a valgrind version for building from source, using git ls-remote for "latest" and
  * "auto". */
@@ -43281,6 +43288,10 @@ async function installValgrind(version, strategies, installBuildDeps = false, gi
                 break;
             }
             case 'system': {
+                if (process.platform === 'darwin') {
+                    printInfo(`Valgrind strategy '${strategy}' is not supported on macOS`);
+                    break;
+                }
                 const result = await installValgrindWithPackageManager(version);
                 if (result) {
                     await logInstalledVersion('valgrind', 'valgrind');
@@ -43289,6 +43300,10 @@ async function installValgrind(version, strategies, installBuildDeps = false, gi
                 break;
             }
             case 'source': {
+                if (process.platform === 'darwin') {
+                    printInfo(`Valgrind strategy '${strategy}' is not supported on macOS`);
+                    break;
+                }
                 const result = await installValgrindFromSource(version.isAuto() ? Version.latest() : version, installBuildDeps, configureArgs, makeEnvs);
                 if (result) {
                     await logInstalledVersion('valgrind', 'valgrind');
@@ -43327,31 +43342,45 @@ async function installValgrindFromBuilder(version, githubToken, valgrindUrl, val
                 const { platform } = await detectPlatform();
                 const target = await detectTarget();
                 const arch = detectArch(target);
-                const result = await resolveValgrindBuilderAssetName(version, arch, platform, githubToken);
-                if (!result) {
+                const { asset, available } = await resolveValgrindBuilderAssetName(version, arch, platform, githubToken);
+                if (!asset) {
+                    const versions = available.length > 0 ? available.join(', ') : 'none';
                     printInfo(`No Valgrind builder release found for Valgrind version ${version} \
-(${arch}-${platform})`);
+(${arch}-${platform}). Available for ${arch}-${platform}: ${versions}`);
                     return false;
                 }
-                const { name } = result;
-                printInfo(`Downloading Valgrind builder archive '${name}'`);
+                const { name } = asset;
+                const sha = asset.sha ? `, fork commit ${asset.sha}` : '';
+                printInfo(`Downloading Valgrind builder archive '${name}' (Valgrind ${asset.version}${sha})`);
                 // This is not the valgrind version. We always use the latest version of the builder
                 // release and extract the archive attached to the latest release with the given
                 // `name`.
                 extractDir = await downloadAndExtractValgrind(Version.latest(), name, githubToken);
             }
-            const entries = await __WEBPACK_EXTERNAL_MODULE_fs_promises__.readdir(extractDir);
-            await execPrivileged('cp', [
-                '-a',
-                ...entries.map((e) => __WEBPACK_EXTERNAL_MODULE_path_join__(extractDir, e)),
-                '/'
-            ]);
+            if (process.platform === 'darwin') {
+                await execPrivileged('mkdir', ['-p', '/usr/local']);
+                await execPrivileged('cp', [
+                    '-a',
+                    __WEBPACK_EXTERNAL_MODULE_path_join__(extractDir, 'usr', 'local') + '/.',
+                    '/usr/local'
+                ]);
+            }
+            else {
+                const entries = await __WEBPACK_EXTERNAL_MODULE_fs_promises__.readdir(extractDir);
+                await execPrivileged('cp', [
+                    '-a',
+                    ...entries.map((e) => __WEBPACK_EXTERNAL_MODULE_path_join__(extractDir, e)),
+                    '/'
+                ]);
+            }
         }
         catch (error) {
             printInfo(`Failed to install Valgrind from release: ${error.message}`);
             return false;
         }
-        await installDebugSymbols();
+        if (process.platform !== 'darwin') {
+            await installDebugSymbols();
+        }
         return true;
     });
 }
@@ -43684,8 +43713,8 @@ async function parseInstallBuildDeps() {
 
 /** Main entry point: validates environment, detects versions, and installs gungraun-runner and valgrind. */
 async function run() {
-    if (process.platform !== 'linux') {
-        bail('This action currently only supports Linux runners');
+    if (process.platform !== 'linux' && process.platform !== 'darwin') {
+        bail('This action currently only supports Linux and macOS runners');
     }
     let inputs;
     try {

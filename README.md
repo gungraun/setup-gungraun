@@ -9,6 +9,9 @@ A Linux runner (Ubuntu, AlmaLinux, Alpine, Arch, Fedora, etc.). Check the
 workflows of this actions to see on which Linux distributions the action is
 tested. However, it might work well on other distributions.
 
+A macOS runner (`macos-26`, `macos-26-intel`) is supported with the `builder`
+Valgrind strategy. The `system` and `source` strategies are skipped on macOS.
+
 If you are using this inside a container, `git`, `tar`, `gzip` needs to be
 included and accessible from the execution path.
 
@@ -53,6 +56,11 @@ included and accessible from the execution path.
       # contrast, 'auto' also tries to install the latest version but for the
       # 'system' strategy installs the latest available Valgrind package.
       #
+      # On macOS, Valgrind comes from a fork and reports its own version (e.g.
+      # valgrind-3.29.0.GIT-lbmacos). A concrete version selects the
+      # 'gungraun/valgrind-builder' asset labeled with this version, not the
+      # version Valgrind reports.
+      #
       # Default: auto
       valgrind-version: ''
 
@@ -66,7 +74,8 @@ included and accessible from the execution path.
       # 'system' uses the system package manager to install Valgrind. 'none'
       # skips Valgrind installation entirely. If valgrind is already installed
       # and available in the PATH, installation is skipped regardless of the
-      # strategy.
+      # strategy. On macOS only 'builder' is supported, 'source' and 'system'
+      # are skipped.
       #
       # Default: builder,source,system
       valgrind-strategy: ''
@@ -127,10 +136,13 @@ included and accessible from the execution path.
 | `system`  | Installs via the system package manager (apt-get, apk, dnf, yum, microdnf, pacman, zypper)                                                                                                                                                                                                                                      | root/sudo; system package manager must offer Valgrind                                                                                                                                                       |
 | `none`    | Skips valgrind installation.                                                                                                                                                                                                                                                                                                    | None                                                                                                                                                                                                        |
 
-All strategies try to install the `libc` debug symbols with the package manager
-if possible. They are required by Valgrind and for example the `memcheck` tool.
-On Arch Linux the debug symbols are not available and it uses `debuginfod`. This
-action sets the environment variable
+On macOS, only the `builder` strategy is supported. The `system` and `source`
+strategies are skipped and the action fails if `builder` can't install Valgrind.
+
+On Linux, all strategies try to install the `libc` debug symbols with the
+package manager if possible. They are required by Valgrind and for example the
+`memcheck` tool. On Arch Linux the debug symbols are not available and it uses
+`debuginfod`. This action sets the environment variable
 `DEBUGINFOD_URLS=https://debuginfod.archlinux.org`
 
 ### Runner strategies

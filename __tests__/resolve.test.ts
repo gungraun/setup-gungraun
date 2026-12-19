@@ -357,13 +357,13 @@ describe('resolveValgrindBuilderAssetName', () => {
                 'token'
             );
 
-            expect(result).toEqual({
+            expect(result.asset).toEqual({
                 version: new ResolvedVersion(3, 20, 0),
                 name: 'valgrind-3.20.0-x86_64-ubuntu-22.04.tar.gz'
             });
         });
 
-        it('when no matching assets then returns null', async () => {
+        it('when no matching assets then returns no asset', async () => {
             mockReleaseWithAssets(assets);
 
             const result = await resolveValgrindBuilderAssetName(
@@ -373,10 +373,10 @@ describe('resolveValgrindBuilderAssetName', () => {
                 'token'
             );
 
-            expect(result).toBeNull();
+            expect(result.asset).toBeNull();
         });
 
-        it('when no assets at all then returns null', async () => {
+        it('when no assets at all then returns no asset', async () => {
             mockReleaseWithAssets([]);
 
             const result = await resolveValgrindBuilderAssetName(
@@ -386,7 +386,7 @@ describe('resolveValgrindBuilderAssetName', () => {
                 'token'
             );
 
-            expect(result).toBeNull();
+            expect(result.asset).toBeNull();
         });
 
         it('when single matching asset', async () => {
@@ -401,13 +401,13 @@ describe('resolveValgrindBuilderAssetName', () => {
                 'token'
             );
 
-            expect(result).toEqual({
+            expect(result.asset).toEqual({
                 version: new ResolvedVersion(3, 20, 0),
                 name: 'valgrind-3.20.0-x86_64-ubuntu-22.04.tar.gz'
             });
         });
 
-        it('when wrong arch then returns null', async () => {
+        it('when wrong arch then returns no asset', async () => {
             mockReleaseWithAssets([
                 {
                     name: 'valgrind-3.20.0-aarch64-ubuntu-22.04.tar.gz',
@@ -422,10 +422,10 @@ describe('resolveValgrindBuilderAssetName', () => {
                 'token'
             );
 
-            expect(result).toBeNull();
+            expect(result.asset).toBeNull();
         });
 
-        it('when wrong platform then returns null', async () => {
+        it('when wrong platform then returns no asset', async () => {
             mockReleaseWithAssets([
                 { name: 'valgrind-3.20.0-x86_64-fedora-38.tar.gz', browser_download_url: 'url' }
             ]);
@@ -437,10 +437,10 @@ describe('resolveValgrindBuilderAssetName', () => {
                 'token'
             );
 
-            expect(result).toBeNull();
+            expect(result.asset).toBeNull();
         });
 
-        it('when extra characters after .tar.gz then returns null', async () => {
+        it('when extra characters after .tar.gz then returns no asset', async () => {
             mockReleaseWithAssets([
                 {
                     name: 'valgrind-3.20.0-x86_64-ubuntu-22.04.tar.gz.bak',
@@ -455,7 +455,7 @@ describe('resolveValgrindBuilderAssetName', () => {
                 'token'
             );
 
-            expect(result).toBeNull();
+            expect(result.asset).toBeNull();
         });
     });
 
@@ -471,13 +471,13 @@ describe('resolveValgrindBuilderAssetName', () => {
                 'token'
             );
 
-            expect(result).toEqual({
+            expect(result.asset).toEqual({
                 version: new ResolvedVersion(3, 19, 0),
                 name: 'valgrind-3.19.0-x86_64-ubuntu-22.04.tar.gz'
             });
         });
 
-        it('when no matching asset then returns null', async () => {
+        it('when no matching asset then returns no asset', async () => {
             mockReleaseWithAssets(assets);
 
             const version = new Version(3, 21, 0);
@@ -488,10 +488,10 @@ describe('resolveValgrindBuilderAssetName', () => {
                 'token'
             );
 
-            expect(result).toBeNull();
+            expect(result.asset).toBeNull();
         });
 
-        it('when arch differs then returns null', async () => {
+        it('when arch differs then returns no asset', async () => {
             mockReleaseWithAssets(assets);
 
             const version = new Version(3, 19, 0);
@@ -502,10 +502,10 @@ describe('resolveValgrindBuilderAssetName', () => {
                 'token'
             );
 
-            expect(result).toBeNull();
+            expect(result.asset).toBeNull();
         });
 
-        it('when extension differs then returns null', async () => {
+        it('when extension differs then returns no asset', async () => {
             mockReleaseWithAssets([
                 { name: 'valgrind-3.19.0-x86_64-ubuntu-22.04.zip', browser_download_url: 'url' }
             ]);
@@ -518,7 +518,162 @@ describe('resolveValgrindBuilderAssetName', () => {
                 'token'
             );
 
-            expect(result).toBeNull();
+            expect(result.asset).toBeNull();
+        });
+    });
+
+    describe('when assets have a fork commit', () => {
+        const macosAssets = [
+            {
+                name: 'valgrind-3.27.0_0123abcd-aarch64-macos-26.tar.gz',
+                browser_download_url: 'url-27'
+            },
+            {
+                name: 'valgrind-3.27.0_0123abcd-aarch64-macos-26.tar.gz.sha256',
+                browser_download_url: 'url-27-sha'
+            },
+            {
+                name: 'valgrind-3.28.1_3d5d572e-aarch64-macos-26.tar.gz',
+                browser_download_url: 'url-28-arm'
+            },
+            {
+                name: 'valgrind-3.28.1_3d5d572e-x86_64-macos-26.tar.gz',
+                browser_download_url: 'url-28-x86'
+            },
+            {
+                name: 'valgrind-3.28.1_3d5d572e-aarch64-macos-15.tar.gz',
+                browser_download_url: 'url-28-15'
+            }
+        ];
+
+        it('when version is latest then returns the highest version with its commit', async () => {
+            mockReleaseWithAssets(macosAssets);
+
+            const result = await resolveValgrindBuilderAssetName(
+                Version.latest(),
+                'aarch64',
+                'macos-26',
+                'token'
+            );
+
+            expect(result.asset).toEqual({
+                version: new ResolvedVersion(3, 28, 1),
+                name: 'valgrind-3.28.1_3d5d572e-aarch64-macos-26.tar.gz',
+                sha: '3d5d572e'
+            });
+        });
+
+        it('when version is specific then matches the version label', async () => {
+            mockReleaseWithAssets(macosAssets);
+
+            const result = await resolveValgrindBuilderAssetName(
+                new Version(3, 27, 0),
+                'aarch64',
+                'macos-26',
+                'token'
+            );
+
+            expect(result.asset).toEqual({
+                version: new ResolvedVersion(3, 27, 0),
+                name: 'valgrind-3.27.0_0123abcd-aarch64-macos-26.tar.gz',
+                sha: '0123abcd'
+            });
+        });
+
+        it('when x86_64 then returns the x86_64 asset', async () => {
+            mockReleaseWithAssets(macosAssets);
+
+            const result = await resolveValgrindBuilderAssetName(
+                Version.latest(),
+                'x86_64',
+                'macos-26',
+                'token'
+            );
+
+            expect(result.asset?.name).toBe('valgrind-3.28.1_3d5d572e-x86_64-macos-26.tar.gz');
+        });
+
+        it('when commit is not 8 hex characters then returns no asset', async () => {
+            mockReleaseWithAssets([
+                {
+                    name: 'valgrind-3.28.1_3d5d572-aarch64-macos-26.tar.gz',
+                    browser_download_url: 'url-short'
+                },
+                {
+                    name: 'valgrind-3.28.1_3D5D572E-aarch64-macos-26.tar.gz',
+                    browser_download_url: 'url-upper'
+                }
+            ]);
+
+            const result = await resolveValgrindBuilderAssetName(
+                Version.latest(),
+                'aarch64',
+                'macos-26',
+                'token'
+            );
+
+            expect(result.asset).toBeNull();
+        });
+
+        it('when same version has multiple assets then picks the last name', async () => {
+            mockReleaseWithAssets([
+                {
+                    name: 'valgrind-3.28.1_ffffffff-aarch64-macos-26.tar.gz',
+                    browser_download_url: 'url-f'
+                },
+                {
+                    name: 'valgrind-3.28.1_00000000-aarch64-macos-26.tar.gz',
+                    browser_download_url: 'url-0'
+                }
+            ]);
+
+            const result = await resolveValgrindBuilderAssetName(
+                Version.latest(),
+                'aarch64',
+                'macos-26',
+                'token'
+            );
+
+            expect(result.asset?.name).toBe('valgrind-3.28.1_ffffffff-aarch64-macos-26.tar.gz');
+        });
+    });
+
+    describe('available versions', () => {
+        it('when assets match then lists unique versions in ascending order', async () => {
+            mockReleaseWithAssets([
+                ...assets,
+                {
+                    name: 'valgrind-3.19.0_0123abcd-x86_64-ubuntu-22.04.tar.gz',
+                    browser_download_url: 'url-19-sha'
+                }
+            ]);
+
+            const result = await resolveValgrindBuilderAssetName(
+                new Version(3, 21, 0),
+                'x86_64',
+                'ubuntu-22.04',
+                'token'
+            );
+
+            expect(result.asset).toBeNull();
+            expect(result.available).toEqual([
+                new ResolvedVersion(3, 18, 0),
+                new ResolvedVersion(3, 19, 0),
+                new ResolvedVersion(3, 20, 0)
+            ]);
+        });
+
+        it('when no assets match then is empty', async () => {
+            mockReleaseWithAssets(assets);
+
+            const result = await resolveValgrindBuilderAssetName(
+                Version.latest(),
+                'aarch64',
+                'macos-26',
+                'token'
+            );
+
+            expect(result.available).toEqual([]);
         });
     });
 });
