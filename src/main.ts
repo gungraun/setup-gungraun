@@ -8,8 +8,8 @@ import * as fs from 'fs';
 
 /** Main entry point: validates environment, detects versions, and installs gungraun-runner and valgrind. */
 async function run(): Promise<void> {
-    if (process.platform !== 'linux') {
-        bail('This action currently only supports Linux runners');
+    if (process.platform !== 'linux' && process.platform !== 'darwin') {
+        bail('This action currently only supports Linux and macOS runners');
     }
 
     let inputs: Inputs;

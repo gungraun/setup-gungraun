@@ -69,6 +69,10 @@ export function detectShaVariant(hash: string): string | null {
 
 /** Detects the platform, version, and package manager from /etc/os-release. */
 export async function detectPlatform(): Promise<PlatformInfo> {
+    if (process.platform === 'darwin') {
+        return detectMacosPlatform();
+    }
+
     if (!fs.existsSync('/etc/os-release')) {
         throw new Error('Cannot detect platform: /etc/os-release not found');
     }
@@ -92,6 +96,25 @@ export async function detectPlatform(): Promise<PlatformInfo> {
     const platform = versionId ? `${id}-${versionId}` : `${id}-unknown`;
 
     return { id, relatedIds, versionId, platform, packageManager };
+}
+
+async function detectMacosPlatform(): Promise<PlatformInfo> {
+    const { stdout } = await exec.getExecOutput('sw_vers', ['-productVersion'], {
+        silent: !isDebug()
+    });
+    const match = stdout.trim().match(/^(\d+)(?:\.\d+)*$/);
+    if (!match) {
+        throw new Error(`Cannot detect platform: unexpected macOS version '${stdout.trim()}'`);
+    }
+
+    const versionId = match[1];
+    return {
+        id: 'macos',
+        relatedIds: [],
+        versionId,
+        platform: `macos-${versionId}`,
+        packageManager: null
+    };
 }
 
 /** Detects the gungraun-runner version from the project's cargo metadata or pkgid. */

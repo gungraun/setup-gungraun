@@ -169,13 +169,24 @@ export async function resolveRunnerVersion(
     );
 }
 
+export interface BuilderAsset {
+    version: ResolvedVersion;
+    name: string;
+    sha?: string;
+}
+
+export interface BuilderAssetResolution {
+    asset: BuilderAsset | null;
+    available: ResolvedVersion[];
+}
+
 /** Resolves the valgrind asset name matching the given architecture and platform. */
 export async function resolveValgrindBuilderAssetName(
     version: Version,
     arch: string,
     platform: string,
     githubToken: string
-): Promise<{ version: ResolvedVersion; name: string } | null> {
+): Promise<BuilderAssetResolution> {
     // This is not the version of valgrind but the version of valgrind-builder and we always want
     // the assets from the latest valgrind-builder release.
     const release = await fetchReleaseAssetData(
@@ -184,45 +195,31 @@ export async function resolveValgrindBuilderAssetName(
         githubToken
     );
 
-    // Example: valgrind-3.19.0-x86_64-ubuntu-22.04.tar.gz
-    if (version.isAutoOrLatest()) {
-        const pattern = new RegExp(
-            String.raw`^valgrind-(\d+)\.(\d+)\.(\d+)-${RegExp.escape(arch)}-${RegExp.escape(platform)}\.tar\.gz$`
-        );
+    // Examples: valgrind-3.19.0-x86_64-ubuntu-22.04.tar.gz,
+    // valgrind-3.28.1_3d5d572e-aarch64-macos-26.tar.gz
+    const pattern = new RegExp(
+        String.raw`^valgrind-(\d+)\.(\d+)\.(\d+)(?:_([0-9a-f]{8}))?-${RegExp.escape(arch)}-${RegExp.escape(platform)}\.tar\.gz$`
+    );
 
-        const sorted = release.assets
-            .map((a) => a.name.match(pattern))
-            .filter((match) => match != null)
-            .map((m) => {
-                const resolvedVersion = new ResolvedVersion(
-                    Number(m[1]),
-                    Number(m[2]),
-                    Number(m[3])
-                );
-                const name = m[0];
+    const sorted: BuilderAsset[] = release.assets
+        .map((a) => a.name.match(pattern))
+        .filter((match) => match != null)
+        .map((m) => ({
+            version: new ResolvedVersion(Number(m[1]), Number(m[2]), Number(m[3])),
+            name: m[0],
+            sha: m[4]
+        }))
+        .sort((a, b) => a.version.compare(b.version) || a.name.localeCompare(b.name));
 
-                return {
-                    version: resolvedVersion,
-                    name
-                };
-            })
-            .sort((a, b) => {
-                return a.version.compare(b.version);
-            });
+    const available = sorted
+        .map((a) => a.version)
+        .filter((v, i, all) => i === 0 || !v.equals(all[i - 1]));
 
-        return sorted[sorted.length - 1] ?? null;
-    } else {
-        const expected = `valgrind-${version}-${arch}-${platform}.tar.gz`;
-        const match = release.assets.find((a) => a.name === expected);
-        if (!match) {
-            return null;
-        } else {
-            return {
-                version: ResolvedVersion.fromVersion(version),
-                name: match.name
-            };
-        }
-    }
+    const candidates = version.isAutoOrLatest()
+        ? sorted
+        : sorted.filter((a) => version.equals(a.version));
+
+    return { asset: candidates[candidates.length - 1] ?? null, available };
 }
 
 /** Resolves a valgrind version for building from source, using git ls-remote for "latest" and
