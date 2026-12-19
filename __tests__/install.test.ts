@@ -852,7 +852,6 @@ Available for aarch64-macos-26: 3.27.0, 3.28.1'
             available: [new ResolvedVersion(3, 28, 1)]
         });
         (downloadAndExtractValgrind as jest.Mock).mockResolvedValue('/tmp/extract');
-        (fs.promises.readdir as jest.Mock).mockResolvedValue(['usr']);
         (exec.exec as jest.Mock).mockResolvedValue(0);
 
         const result = await installValgrindFromBuilder(Version.latest(), 'token');
@@ -870,7 +869,6 @@ Available for aarch64-macos-26: 3.27.0, 3.28.1'
             extractDir: '/tmp/extract',
             name: 'valgrind.tar.gz'
         });
-        (fs.promises.readdir as jest.Mock).mockResolvedValue(['usr']);
         (exec.exec as jest.Mock).mockResolvedValue(0);
 
         const result = await installValgrindFromBuilder(
@@ -925,6 +923,32 @@ Available for aarch64-macos-26: 3.27.0, 3.28.1'
         expect(exec.exec).toHaveBeenCalledWith(
             'sudo',
             ['cp', '-a', '/tmp/extract/bin', '/tmp/extract/lib', '/'],
+            { silent: true }
+        );
+    });
+
+    it('when successful on macOS then copies usr/local into /usr/local', async () => {
+        setPlatform('darwin');
+        (downloadAndExtractValgrindUrl as jest.Mock).mockResolvedValue({
+            extractDir: '/tmp/extract',
+            name: 'valgrind.tar.gz'
+        });
+        (exec.exec as jest.Mock).mockResolvedValue(0);
+
+        await installValgrindFromBuilder(
+            Version.latest(),
+            'token',
+            new URL('https://just.to.take/the/url/branch.tar.gz')
+        );
+
+        expect(fs.promises.readdir).not.toHaveBeenCalled();
+        expect(exec.exec).toHaveBeenNthCalledWith(1, 'sudo', ['mkdir', '-p', '/usr/local'], {
+            silent: true
+        });
+        expect(exec.exec).toHaveBeenNthCalledWith(
+            2,
+            'sudo',
+            ['cp', '-a', '/tmp/extract/usr/local/.', '/usr/local'],
             { silent: true }
         );
     });

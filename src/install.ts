@@ -366,12 +366,21 @@ export async function installValgrindFromBuilder(
                 extractDir = await downloadAndExtractValgrind(Version.latest(), name, githubToken);
             }
 
-            const entries = await fs.promises.readdir(extractDir);
-            await execPrivileged('cp', [
-                '-a',
-                ...entries.map((e) => path.join(extractDir, e)),
-                '/'
-            ]);
+            if (process.platform === 'darwin') {
+                await execPrivileged('mkdir', ['-p', '/usr/local']);
+                await execPrivileged('cp', [
+                    '-a',
+                    path.join(extractDir, 'usr', 'local') + '/.',
+                    '/usr/local'
+                ]);
+            } else {
+                const entries = await fs.promises.readdir(extractDir);
+                await execPrivileged('cp', [
+                    '-a',
+                    ...entries.map((e) => path.join(extractDir, e)),
+                    '/'
+                ]);
+            }
         } catch (error) {
             printInfo(`Failed to install Valgrind from release: ${(error as Error).message}`);
 

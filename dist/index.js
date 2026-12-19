@@ -43357,12 +43357,22 @@ async function installValgrindFromBuilder(version, githubToken, valgrindUrl, val
                 // `name`.
                 extractDir = await downloadAndExtractValgrind(Version.latest(), name, githubToken);
             }
-            const entries = await __WEBPACK_EXTERNAL_MODULE_fs_promises__.readdir(extractDir);
-            await execPrivileged('cp', [
-                '-a',
-                ...entries.map((e) => __WEBPACK_EXTERNAL_MODULE_path_join__(extractDir, e)),
-                '/'
-            ]);
+            if (process.platform === 'darwin') {
+                await execPrivileged('mkdir', ['-p', '/usr/local']);
+                await execPrivileged('cp', [
+                    '-a',
+                    __WEBPACK_EXTERNAL_MODULE_path_join__(extractDir, 'usr', 'local') + '/.',
+                    '/usr/local'
+                ]);
+            }
+            else {
+                const entries = await __WEBPACK_EXTERNAL_MODULE_fs_promises__.readdir(extractDir);
+                await execPrivileged('cp', [
+                    '-a',
+                    ...entries.map((e) => __WEBPACK_EXTERNAL_MODULE_path_join__(extractDir, e)),
+                    '/'
+                ]);
+            }
         }
         catch (error) {
             printInfo(`Failed to install Valgrind from release: ${error.message}`);
