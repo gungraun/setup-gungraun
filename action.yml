@@ -1,7 +1,8 @@
 name: setup-gungraun
 author: gungraun
 description: >
-  Setup Gungraun and install gungraun-runner and Valgrind on Linux runners
+  Setup Gungraun and install gungraun-runner and Valgrind on Linux and macOS
+  runners
 branding:
   icon: activity
   color: orange
@@ -56,7 +57,7 @@ inputs:
     description: >
       'Ordered comma-separated list of valgrind install strategies to try. Valid
       values: builder, system, source, none. `none` will skip the valgrind
-      installation.'
+      installation. On macOS only builder is supported.'
     required: false
     default: 'builder,source,system'
   valgrind-url:
@@ -68,7 +69,8 @@ inputs:
   valgrind-version:
     description: >
       'Valgrind release tag (e.g. 3.22.0, latest) or auto which installs the
-      latest possible version for the strategy'
+      latest possible version for the strategy. On macOS a concrete version
+      selects the valgrind-builder asset with this label.'
     required: false
     default: 'auto'
 
